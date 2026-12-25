@@ -1,3 +1,4 @@
+import difflib
 import json
 
 FILE_NAME = "contacts.json"
@@ -7,21 +8,21 @@ def load_contacts():
     try:
         with open(FILE_NAME, "r", encoding="utf-8") as f:
             data = json.load(f)
-            if not isinstance(data, dict):
-                return {}
-            normalized = {}
-            for name, value in data.items():
-                if isinstance(value, dict):
-                    normalized[name] = {
-                        "phone": str(value.get("phone", "")),
-                        "email": str(value.get("email", "")),
-                    }
-                else:
-                    normalized[name] = {
-                        "phone": str(value),
-                        "email": "",
-                    }
-            return normalized
+        if not isinstance(data, dict):
+            return {}
+        normalized = {}
+        for name, value in data.items():
+            if isinstance(value, dict):
+                normalized[name] = {
+                    "phone": str(value.get("phone", "")).strip(),
+                    "email": str(value.get("email", "")).strip(),
+                }
+            else:
+                normalized[name] = {
+                    "phone": str(value).strip(),
+                    "email": "",
+                }
+        return normalized
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
 
@@ -35,6 +36,11 @@ def print_contact(name, info):
     phone = info.get("phone", "") or "-"
     email = info.get("email", "") or "-"
     print(f"{name} | phone: {phone} | email: {email}")
+
+
+def find_close_names(query, contacts, limit=2):
+    names = list(contacts.keys())
+    return difflib.get_close_matches(query, names, n=limit, cutoff=0.6)
 
 
 def main():
@@ -52,21 +58,19 @@ def main():
         choice = input("Enter your choice (1-6): ").strip()
 
         if choice == "1":
-            name = input("Enter name: ").strip().lower()
+            name = input("Enter name: ").strip()
             phone = input("Enter phone: ").strip()
-            email = input("Enter email (optional): ").strip().lower()
-            if not name or not phone:
-                print("Name and phone cannot be empty.")
-            elif name in contacts:
-                print("Contact already exists. Use option 6 to edit.")
-            else:
+            email = input("Enter email: ").strip()
+            if name:
                 contacts[name] = {"phone": phone, "email": email}
                 save_contacts(contacts)
                 print(f"{name} has been added.")
+            else:
+                print("Name cannot be empty.")
 
         elif choice == "2":
             if not contacts:
-                print("No contacts saved.")
+                print("No contacts found.")
             else:
                 for name, info in contacts.items():
                     print_contact(name, info)
@@ -76,40 +80,35 @@ def main():
             break
 
         elif choice == "4":
-            query = input("Enter name, phone, or email to search: ").strip().lower()
-            if not query:
-                print("Search term cannot be empty.")
+            query = input("Enter name to search: ").strip()
+            if query in contacts:
+                print_contact(query, contacts[query])
             else:
-                matches = {
-                    name: info
-                    for name, info in contacts.items()
-                    if query in name
-                    or query in info.get("phone", "").lower()
-                    or query in info.get("email", "").lower()
-                }
-                if matches:
-                    for name, info in matches.items():
-                        print_contact(name, info)
+                suggestions = find_close_names(query, contacts)
+                if suggestions:
+                    print("Not found. Did you mean:", ", ".join(suggestions))
                 else:
                     print("Contact not found.")
 
         elif choice == "5":
-            name = input("Enter name to delete: ").strip().lower()
+            name = input("Enter name to delete: ").strip()
             if name in contacts:
                 del contacts[name]
                 save_contacts(contacts)
                 print(f"{name} has been deleted.")
             else:
-                print("Contact not found.")
+                suggestions = find_close_names(name, contacts)
+                if suggestions:
+                    print("Not found. Did you mean:", ", ".join(suggestions))
+                else:
+                    print("Contact not found.")
 
         elif choice == "6":
-            name = input("Enter name to edit: ").strip().lower()
-            if not name:
-                print("Name cannot be empty.")
-            elif name in contacts:
+            name = input("Enter name to edit: ").strip()
+            if name in contacts:
                 info = contacts[name]
                 new_phone = input("Enter new phone (leave blank to keep): ").strip()
-                new_email = input("Enter new email (leave blank to keep): ").strip().lower()
+                new_email = input("Enter new email (leave blank to keep): ").strip()
                 changed = False
                 if new_phone:
                     info["phone"] = new_phone
@@ -123,7 +122,11 @@ def main():
                 else:
                     print("No changes made.")
             else:
-                print("Contact not found.")
+                suggestions = find_close_names(name, contacts)
+                if suggestions:
+                    print("Not found. Did you mean:", ", ".join(suggestions))
+                else:
+                    print("Contact not found.")
 
         else:
             print("Invalid choice. Please enter 1, 2, 3, 4, 5, or 6.")
