@@ -80,15 +80,32 @@ def main():
             break
 
         elif choice == "4":
-            query = input("Enter name to search: ").strip()
-            if query in contacts:
-                print_contact(query, contacts[query])
-            else:
-                suggestions = find_close_names(query, contacts)
-                if suggestions:
-                    print("Not found. Did you mean:", ", ".join(suggestions))
-                else:
-                    print("Contact not found.")
+         query = input("Enter name to search: ").strip()
+         query_lower = query.lower()
+
+         matches = [
+             (name, info)
+             for name, info in contacts.items()
+             if query_lower in name.lower()
+         ]
+
+         if matches:
+             for name, info in matches:
+                 print_contact(name, info)
+         else:
+             suggestions = difflib.get_close_matches(
+                 query_lower,
+                 [name.lower() for name in contacts.keys()],
+                 n=2,
+                 cutoff=0.5,
+             )
+             if suggestions:
+                 original_names = [
+                     name for name in contacts.keys() if name.lower() in suggestions
+                 ]
+                 print("Not found. Did you mean:", ", ".join(original_names))
+             else:
+                 print("Contact not found.")
 
         elif choice == "5":
             name = input("Enter name to delete: ").strip()
