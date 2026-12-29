@@ -8,7 +8,8 @@ import shutil
 import subprocess
 import time
 from datetime import date, datetime
-
+from contact_agent import run_contact_agent
+from contact_graph import briefing as graph_briefing
 FILE_NAME = "contacts.json"
 EXPORT_DIR = "exports"
 
@@ -655,6 +656,12 @@ def deliver_contact_lookup(contacts, matched_key, wants_phone=False, wants_email
         print_contacts_book([(matched_key, info)], title=f"BOOKMARK — {display_name}", numbered=False)
 
 
+def _agent_reply(prompt, contacts, undo_stack):
+    def _push(label):
+        if undo_stack is not None:
+            push_undo(undo_stack, contacts, label)
+    return run_contact_agent(prompt, contacts, save_contacts, _push)
+
 def handle_voice_mode(contacts, undo_stack):
     """Continuous voice conversation loop (Option 7)."""
     greeting = "Hello, Sham and Nirmal, how can I help you today?"
@@ -924,6 +931,7 @@ def main():
 
     while True:
         print_menu(len(contacts), len(undo_stack))
+        print(f"{DIM}{graph_briefing(contacts)}{RESET}")
         choice = input(f"{TITLE_COLOR}Enter your choice (1-10):{RESET} ").strip()
 
         if choice == "1":
