@@ -1,5 +1,6 @@
 import argparse
 import json
+from pathlib import Path
 import os
 import sys
 from typing import Any
@@ -119,7 +120,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 
-def save_contacts(path: Path, data: dict) -> None:
+def save_contacts(path: Path | str, data: dict) -> None:
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
