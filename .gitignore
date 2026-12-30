@@ -2,3 +2,13 @@ __pycache__/
 *.py[cod]
 .DS_Store
 contacts.jsonexports/
+
+# Local runtime data & audit logs
+contacts.json
+contacts.history.json
+*.csv
+*.vcf
+
+# Local scratch/agent artifacts
+contact-book/
+contact_agent.py
