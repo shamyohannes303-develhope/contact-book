@@ -5,6 +5,7 @@ import sys
 from typing import Any
 
 import contact_graph
+import models
 
 
 def use_color() -> bool:
@@ -54,10 +55,11 @@ def cmd_search(args: argparse.Namespace) -> int:
 def cmd_validate(args: argparse.Namespace) -> int:
     contacts = load_contacts(args.file)
     issues: list[str] = []
+    _, schema_errors = models.validate_contacts_dict(contacts)
+    issues.extend(schema_errors)
     required = ("phone", "email", "tag", "note")
     for name, entry in contacts.items():
         if not isinstance(entry, dict):
-            issues.append(f"{name}: entry is not an object")
             continue
         missing = [k for k in required if not str(entry.get(k, "")).strip()]
         if missing:
