@@ -913,8 +913,100 @@ def print_menu(contact_count=0, undo_count=0):
         )
 
     print(f"{COVER}╚{'═' * (left_w + 2)}╩{'═' * (right_w + 2)}╝{RESET}")
+def _extract_contact_fields(contact) -> dict[str, str]:
+    import json
+    contacts_map = {}
+    try:
+        from pathlib import Path as _Path; _base = _Path(__file__).resolve().parent / "contacts.json"; raw = json.loads((_base if _base.exists() else _Path("contacts.json")).read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            contacts_map = {str(k).strip().lower(): v for k, v in raw.items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    name, info = "-", None
+    if isinstance(contact, tuple) and len(contact) == 2:
+        name = str(contact[0] or "-").strip() or "-"
+        info = contact[1] if isinstance(contact[1], dict) else contacts_map.get(name.lower())
+    elif isinstance(contact, dict):
+        if any(k in contact for k in ("phone", "email", "birthday", "tag", "note", "bday", "role")):
+            info = contact
+            name = str(contact.get("name") or "-").strip() or "-"
+        elif len(contact) == 1:
+            k, v = next(iter(contact.items()))
+            name = str(k or "-").strip() or "-"
+            info = v if isinstance(v, dict) else contacts_map.get(name.lower())
+    elif isinstance(contact, str):
+        name = contact.strip() or "-"
+        info = contacts_map.get(name.lower())
+    if not isinstance(info, dict):
+        return {"name": name, "phone": "-", "email": "-", "tag": "-", "birthday": "-", "role": "-"}
+    return {
+        "name": str(info.get("name") or name or "-").strip() or "-",
+        "phone": str(info.get("phone") or "").strip() or "-",
+        "email": str(info.get("email") or "").strip() or "-",
+        "tag": str(info.get("tag") or "").strip() or "-",
+        "birthday": str(info.get("birthday") or info.get("bday") or "").strip() or "-",
+        "role": str(info.get("role") or info.get("note") or "").strip() or "-",
+    }
 
+def print_contacts_grid(
+    contacts: list[dict],
+    title: str = "CONTACTS TABLE",
+    sort_by: str = "name",
+    separate_rows: bool = True,
+) -> None:
+    headers = ["#", "Name", "Phone", "Email", "Tag", "Birthday", "Role"]
+    parsed = [_extract_contact_fields(c) for c in contacts]
 
+    key_map = {
+        "name": lambda item: item["name"].lower(),
+        "phone": lambda item: item["phone"].lower(),
+        "email": lambda item: item["email"].lower(),
+        "birthday": lambda item: item["birthday"].lower(),
+        "tag": lambda item: item["tag"].lower(),
+    }
+    ordered = sorted(parsed, key=key_map.get(sort_by, key_map["name"]))
+
+    rows = [
+        [
+            str(idx),
+            item["name"],
+            item["phone"],
+            item["email"],
+            item["tag"],
+            item["birthday"],
+            item["role"],
+        ]
+        for idx, item in enumerate(ordered, start=1)
+    ]
+
+    widths = [
+        max(len(h), *(len(r[i]) for r in rows)) if rows else len(h)
+        for i, h in enumerate(headers)
+    ]
+
+    def border(left: str, mid: str, right: str) -> str:
+        return left + mid.join("─" * (w + 2) for w in widths) + right
+
+    header_cells = "│".join(
+        f"\033[45;97m {h:^{w}} \033[0m" for h, w in zip(headers, widths)
+    )
+
+    print(f"\n{title}")
+    print(border("┌", "┬", "┐"))
+    print(f"│{header_cells}│")
+
+    if rows:
+        print(border("├", "┼", "┤"))
+        for i, r in enumerate(rows):
+            line = "│".join(f" {val:^{w}} " for val, w in zip(r, widths))
+            print(f"│{line}│")
+            if separate_rows and i < len(rows) - 1:
+                print(border("├", "┼", "┤"))
+    else:
+        print(border("├", "┼", "┤"))
+        print("│" + " No contacts to display ".center(sum(widths) + len(widths) * 3 - 1) + "│")
+
+    print(border("└", "┴", "┘"))
 def main():
     contacts = load_contacts()
     undo_stack = []
@@ -937,8 +1029,14 @@ def main():
         if choice == "1":
             add_contact(contacts, undo_stack=undo_stack)
         elif choice == "2":
-            tag = input("Filter by tag (or press Enter for all): ").strip() or None
-            last_listed_keys = view_contacts(contacts, tag_filter=tag)
+            tag = input("Filter by tag (or press Enter for all): ").strip().lower()
+            filtered = (
+                [c for c in contacts if tag in str(c.get("meta", "")).lower() or tag == str(c.get("tag", "")).lower()]
+                if tag else contacts
+            )
+            sort_choice = input("Sort by (name/phone/email/birthday/tag, Enter=name): ").strip().lower() or "name"
+            title = f"OPEN BOOK - TAG: {tag}" if tag else "OPEN BOOK - CONTACTS"
+            print_contacts_grid(filtered, title=title, sort_by=sort_choice, separate_rows=True)
         elif choice == "3":
             print(f"{EXIT_COLOR}Goodbye Sham & Nirmal!{RESET}")
             break
