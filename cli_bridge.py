@@ -7,6 +7,7 @@ from typing import Any
 
 import contact_graph
 import history
+import ops
 import models
 
 
@@ -102,9 +103,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_menu = sub.add_parser("menu", help="Launch interactive colored menu")
     p_menu.set_defaults(func=cmd_menu)
 
-    for stub in ("merge", "export"):
-        p_stub = sub.add_parser(stub, help=f"{stub} (upcoming layer)")
-        p_stub.set_defaults(func=lambda _args, name=stub: (print(paint(f"{name}: wired for next phase.", "dim")), 0)[1])
+    p_merge = sub.add_parser("merge", help="Deduplicate and merge contacts with history checkpoint")
+    p_merge.add_argument("--dry-run", action="store_true", help="Preview merge counts without writing")
+    p_merge.set_defaults(func=cmd_merge)
+
+    p_export = sub.add_parser("export", help="Export contacts to CSV or vCard")
+    p_export.add_argument("--format", choices=["csv", "vcf"], default="csv", help="Export format (default: csv)")
+    p_export.add_argument("--output", default=None, help="Output file path")
+    p_export.set_defaults(func=cmd_export)
 
     p_undo = sub.add_parser("undo", help="Revert the last recorded contact change")
     p_undo.set_defaults(func=cmd_undo)
@@ -124,6 +130,43 @@ def save_contacts(path: Path | str, data: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+def cmd_merge(args: argparse.Namespace) -> int:
+    before = load_contacts(args.file)
+    after, report = ops.merge_contacts(before)
+    msg = (
+        f"Merge preview: {report['before_count']} -> {report['after_count']} "
+        f"({report['merged_duplicates']} duplicate(s) merged)"
+        if getattr(args, "dry_run", False)
+        else f"Merged {report['merged_duplicates']} duplicate(s) ({report['before_count']} -> {report['after_count']})."
+    )
+    if getattr(args, "dry_run", False):
+        print(paint(msg, "yellow"))
+        return 0
+    if report["merged_duplicates"] == 0:
+        print(paint("No duplicates found to merge.", "dim"))
+        return 0
+    save_contacts(args.file, after)
+    history.record_checkpoint(args.file, "merge", before, after, msg)
+    print(paint(msg, "green"))
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    contacts = load_contacts(args.file)
+    fmt = (getattr(args, "format", "csv") or "csv").lower()
+    default_out = Path("exports") / ("contacts.vcf" if fmt == "vcf" else "contacts.csv")
+    out_path = Path(args.output) if getattr(args, "output", None) else default_out
+    if fmt == "vcf":
+        written = ops.export_vcard(contacts, out_path)
+    elif fmt == "csv":
+        written = ops.export_csv(contacts, out_path)
+    else:
+        print(paint(f"Unsupported export format: {fmt}", "yellow"))
+        return 1
+    print(paint(f"Exported {len(contacts)} contact(s) to {written}", "green"))
+    return 0
+
 
 def cmd_undo(args: argparse.Namespace) -> int:
     ok, msg, restored = history.undo_last(args.file)
