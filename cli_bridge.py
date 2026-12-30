@@ -5,6 +5,7 @@ import sys
 from typing import Any
 
 import contact_graph
+import history
 import models
 
 
@@ -100,11 +101,60 @@ def build_parser() -> argparse.ArgumentParser:
     p_menu = sub.add_parser("menu", help="Launch interactive colored menu")
     p_menu.set_defaults(func=cmd_menu)
 
-    for stub in ("merge", "export", "undo", "redo", "audit"):
+    for stub in ("merge", "export"):
         p_stub = sub.add_parser(stub, help=f"{stub} (upcoming layer)")
         p_stub.set_defaults(func=lambda _args, name=stub: (print(paint(f"{name}: wired for next phase.", "dim")), 0)[1])
 
+    p_undo = sub.add_parser("undo", help="Revert the last recorded contact change")
+    p_undo.set_defaults(func=cmd_undo)
+
+    p_redo = sub.add_parser("redo", help="Reapply the last undone contact change")
+    p_redo.set_defaults(func=cmd_redo)
+
+    p_audit = sub.add_parser("audit", help="Show recent contact history audit log")
+    p_audit.set_defaults(func=cmd_audit)
+
     return parser
+
+
+
+
+def save_contacts(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+def cmd_undo(args: argparse.Namespace) -> int:
+    ok, msg, restored = history.undo_last(args.file)
+    if not ok or restored is None:
+        print(paint(msg, "yellow"))
+        return 1
+    save_contacts(args.file, restored)
+    print(paint(msg, "green"))
+    return 0
+
+
+def cmd_redo(args: argparse.Namespace) -> int:
+    ok, msg, reapplied = history.redo_last(args.file)
+    if not ok or reapplied is None:
+        print(paint(msg, "yellow"))
+        return 1
+    save_contacts(args.file, reapplied)
+    print(paint(msg, "green"))
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    entries = history.get_audit(args.file, limit=20)
+    if not entries:
+        print(paint("No audit entries yet.", "yellow"))
+        return 0
+    for item in entries:
+        ts = item.get("timestamp", "")
+        act = item.get("action", "")
+        detail = item.get("detail", "")
+        line = f"[{ts}] {act}" + (f" — {detail}" if detail else "")
+        print(paint(line, "cyan"))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
