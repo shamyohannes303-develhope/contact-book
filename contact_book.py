@@ -10,6 +10,7 @@ import time
 from datetime import date, datetime
 from contact_agent import run_contact_agent
 from contact_graph import briefing as graph_briefing
+
 FILE_NAME = "contacts.json"
 EXPORT_DIR = "exports"
 
@@ -270,6 +271,94 @@ def match_contact_from_speech(contacts, transcript, candidates_pool=None):
     return None
 
 
+def _extract_contact_fields(contact):
+    """Normalize a contact tuple (name, info) or dict into clean display fields."""
+    name, info = "-", {}
+    if isinstance(contact, tuple) and len(contact) == 2:
+        name = str(contact[0] or "-").strip() or "-"
+        info = contact[1] if isinstance(contact[1], dict) else {}
+    elif isinstance(contact, dict):
+        info = contact
+        name = str(contact.get("name") or "-").strip() or "-"
+    elif isinstance(contact, str):
+        name = contact.strip() or "-"
+    return {
+        "name": name,
+        "phone": str(info.get("phone") or "").strip() or "-",
+        "email": str(info.get("email") or "").strip() or "-",
+        "tag": str(info.get("tag") or "").strip() or "-",
+        "birthday": str(info.get("birthday") or info.get("bday") or "").strip() or "-",
+        "role": str(info.get("role") or info.get("note") or "").strip() or "-",
+    }
+
+
+def print_contacts_closed_grid(
+    contacts,
+    title="CONTACTS TABLE",
+    sort_by="name",
+    separate_rows=True,
+):
+    """Render contacts in a closed, evenly padded Unicode grid."""
+    items = list(contacts.items()) if isinstance(contacts, dict) else list(contacts)
+    if not items:
+        print(f"\n{TITLE_COLOR}{title}{RESET}")
+        print(f"{WARN_COLOR}No contacts to display.{RESET}")
+        return []
+
+    parsed = [_extract_contact_fields(c) for c in items]
+    key_map = {
+        "name": lambda x: x["name"].lower(),
+        "phone": lambda x: x["phone"].lower(),
+        "email": lambda x: x["email"].lower(),
+        "tag": lambda x: x["tag"].lower(),
+        "birthday": lambda x: x["birthday"].lower(),
+        "role": lambda x: x["role"].lower(),
+    }
+    ordered = sorted(parsed, key=key_map.get(sort_by, key_map["name"]))
+
+    headers = ["#", "Name", "Phone", "Email", "Tag", "Birthday", "Role"]
+    rows = [
+        [
+            f"{idx:02d}",
+            item["name"],
+            item["phone"],
+            item["email"],
+            item["tag"],
+            item["birthday"],
+            item["role"],
+        ]
+        for idx, item in enumerate(ordered, start=1)
+    ]
+
+    widths = [
+        max(len(headers[c]), max((len(r[c]) for r in rows), default=0))
+        for c in range(len(headers))
+    ]
+
+    def border(left, mid, right, fill):
+        return left + mid.join(fill * (w + 2) for w in widths) + right
+
+    def format_row(vals, colorize=False):
+        if not colorize:
+            return "║" + "║".join(f" {v:<{w}} " for v, w in zip(vals, widths)) + "║"
+        colors = [INDEX_COLOR, NAME_COLOR, PHONE_COLOR, EMAIL_COLOR, META_COLOR, META_COLOR, DIM]
+        cells = [f" {col}{v:<{w}}{RESET} " for v, w, col in zip(vals, widths, colors)]
+        return f"{COVER}║{RESET}" + f"{COVER}║{RESET}".join(cells) + f"{COVER}║{RESET}"
+
+    print(f"\n{TITLE_COLOR}{title}{RESET}")
+    print(f"{COVER}{border('╔', '╦', '╗', '═')}{RESET}")
+    print(f"{COVER}{format_row(headers)}{RESET}")
+    print(f"{COVER}{border('╠', '╬', '╣', '═')}{RESET}")
+
+    for i, r in enumerate(rows):
+        print(format_row(r, colorize=True))
+        if separate_rows and i < len(rows) - 1:
+            print(f"{PAGE_RULE}{border('╟', '╫', '╢', '─')}{RESET}")
+
+    print(f"{COVER}{border('╚', '╩', '╝', '═')}{RESET}")
+    return [item["name"] for item in ordered]
+
+
 def add_contact(contacts, undo_stack=None):
     name = input("Enter name: ").strip()
     if not name:
@@ -345,20 +434,18 @@ def voice_add_contact(contacts, undo_stack=None):
     return name
 
 
-def view_contacts(contacts, tag_filter=None):
-    items = contacts.items()
+def view_contacts(contacts, tag_filter=None, sort_by="name"):
+    items = list(contacts.items())
     if tag_filter:
         tf = tag_filter.strip().lower()
-        items = [(k, v) for k, v in items if str(v.get("tag", "")).lower() == tf]
-    sorted_contacts = sorted(items, key=lambda item: item[0].lower())
+        items = [(k, v) for k, v in items if tf in str(v.get("tag", "")).lower()]
     title = (
-        f"OPEN BOOK — TAG: {tag_filter.upper()}"
+        f"CONTACTS — TAG: {tag_filter.upper()}"
         if tag_filter
-        else "OPEN BOOK — ALL CONTACTS (A–Z)"
+        else "CONTACTS — ALL CONTACTS (A–Z)"
     )
     animate_book_open("CHAPTER II — CONTACTS")
-    print_contacts_book(sorted_contacts, title=title, numbered=True)
-    return [name for name, _ in sorted_contacts]
+    return print_contacts_closed_grid(items, title=title, sort_by=sort_by, separate_rows=True)
 
 
 def search_contacts(contacts):
@@ -379,9 +466,7 @@ def search_contacts(contacts):
     ]
 
     if matches:
-        matches.sort(key=lambda item: item[0].lower())
-        print_contacts_book(matches, title=f"SEARCH PAGE — '{query}'", numbered=True)
-        return [name for name, _ in matches]
+        return print_contacts_closed_grid(matches, title=f"SEARCH RESULTS — '{query}'", sort_by="name")
     print(f"{WARN_COLOR}Not found, the name is not saved in your contact.{RESET}")
     return []
 
@@ -653,7 +738,7 @@ def deliver_contact_lookup(contacts, matched_key, wants_phone=False, wants_email
             print(f"{WARN_COLOR}No phone number saved for {display_name}.{RESET}")
     else:
         speak_text(f"Okay, let me pull up {display_name}'s contact.")
-        print_contacts_book([(matched_key, info)], title=f"BOOKMARK — {display_name}", numbered=False)
+        print_contacts_closed_grid([(matched_key, info)], title=f"BOOKMARK — {display_name}")
 
 
 def _agent_reply(prompt, contacts, undo_stack):
@@ -661,6 +746,7 @@ def _agent_reply(prompt, contacts, undo_stack):
         if undo_stack is not None:
             push_undo(undo_stack, contacts, label)
     return run_contact_agent(prompt, contacts, save_contacts, _push)
+
 
 def handle_voice_mode(contacts, undo_stack):
     """Continuous voice conversation loop (Option 7)."""
@@ -811,73 +897,6 @@ def handle_voice_mode(contacts, undo_stack):
         deliver_contact_lookup(contacts, matched_key, wants_phone=wants_phone, wants_email=wants_email)
 
 
-def print_contacts_book(rows, title="OPEN BOOK", numbered=True):
-    """Render contacts as an open two-page hardcover book spread."""
-    if not rows:
-        print(f"{WARN_COLOR}No contacts to display.{RESET}")
-        return
-
-    entries = []
-    for i, (name, info) in enumerate(rows, start=1):
-        clean_name = name.strip().title()
-        phone = str(info.get("phone", "")).strip() or "-"
-        email = str(info.get("email", "")).strip() or "-"
-        meta_bits = []
-        if info.get("tag"):
-            meta_bits.append(f"#{info['tag']}")
-        if info.get("birthday"):
-            meta_bits.append(f"bday:{info['birthday']}")
-        if info.get("note"):
-            meta_bits.append(info["note"])
-        meta = " | ".join(meta_bits)
-        entries.append((i, clean_name, phone, email, meta))
-
-    left_w = max(
-        len("LEFT PAGE (NAME)"),
-        *(len(f"[{i}] {n}" if numbered else n) for i, n, _, _, _ in entries),
-    )
-    right_w = max(
-        len("RIGHT PAGE (PHONE · EMAIL · META)"),
-        *(len(f"{p}  •  {e}" + (f"  [{m}]" if m else "")) for _, _, p, e, m in entries),
-    )
-    total_w = left_w + right_w + 5
-
-    print(f"\n{COVER}┏{'━' * total_w}┓{RESET}")
-    print(f"{COVER}┃{RESET} {TITLE_COLOR}{title:^{total_w}}{RESET} {COVER}┃{RESET}")
-    print(f"{COVER}┣{'─' * (left_w + 2)}┳{'─' * (right_w + 2)}┫{RESET}")
-    print(
-        f"{COVER}┃{RESET} {NAME_COLOR}{'LEFT PAGE (NAME)':<{left_w}}{RESET} "
-        f"{COVER}┃{RESET} {PHONE_COLOR}{'RIGHT PAGE (PHONE · EMAIL · META)':<{right_w}}{RESET} {COVER}┃{RESET}"
-    )
-    print(f"{PAGE_RULE}┠{'─' * (left_w + 2)}╂{'─' * (right_w + 2)}┨{RESET}")
-
-    for idx, (num, clean_name, phone, email, meta) in enumerate(entries):
-        left_plain = f"[{num}] {clean_name}" if numbered else clean_name
-        left_colored = (
-            f"{INDEX_COLOR}[{num}]{RESET} {NAME_COLOR}{clean_name}{RESET}"
-            if numbered
-            else f"{NAME_COLOR}{clean_name}{RESET}"
-        )
-        pad_l = " " * max(0, left_w - len(left_plain))
-
-        meta_plain = f"  [{meta}]" if meta else ""
-        right_plain = f"{phone}  •  {email}{meta_plain}"
-        right_colored = (
-            f"{PHONE_COLOR}{phone}{RESET}  {DIM}•{RESET}  {EMAIL_COLOR}{email}{RESET}"
-            + (f"  {META_COLOR}[{meta}]{RESET}" if meta else "")
-        )
-        pad_r = " " * max(0, right_w - len(right_plain))
-
-        print(
-            f"{COVER}┃{RESET} {left_colored}{pad_l} "
-            f"{COVER}┃{RESET} {right_colored}{pad_r} {COVER}┃{RESET}"
-        )
-        if idx < len(entries) - 1:
-            print(f"{PAGE_RULE}┠{'╌' * (left_w + 2)}╂{'╌' * (right_w + 2)}┨{RESET}")
-
-    print(f"{COVER}┗{'━' * (left_w + 2)}┻{'━' * (right_w + 2)}┛{RESET}")
-
-
 def print_menu(contact_count=0, undo_count=0):
     left_items = [
         ("1.", "Add contact", NAME_COLOR),
@@ -913,100 +932,8 @@ def print_menu(contact_count=0, undo_count=0):
         )
 
     print(f"{COVER}╚{'═' * (left_w + 2)}╩{'═' * (right_w + 2)}╝{RESET}")
-def _extract_contact_fields(contact) -> dict[str, str]:
-    import json
-    contacts_map = {}
-    try:
-        from pathlib import Path as _Path; _base = _Path(__file__).resolve().parent / "contacts.json"; raw = json.loads((_base if _base.exists() else _Path("contacts.json")).read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-            contacts_map = {str(k).strip().lower(): v for k, v in raw.items() if isinstance(v, dict)}
-    except Exception:
-        pass
-    name, info = "-", None
-    if isinstance(contact, tuple) and len(contact) == 2:
-        name = str(contact[0] or "-").strip() or "-"
-        info = contact[1] if isinstance(contact[1], dict) else contacts_map.get(name.lower())
-    elif isinstance(contact, dict):
-        if any(k in contact for k in ("phone", "email", "birthday", "tag", "note", "bday", "role")):
-            info = contact
-            name = str(contact.get("name") or "-").strip() or "-"
-        elif len(contact) == 1:
-            k, v = next(iter(contact.items()))
-            name = str(k or "-").strip() or "-"
-            info = v if isinstance(v, dict) else contacts_map.get(name.lower())
-    elif isinstance(contact, str):
-        name = contact.strip() or "-"
-        info = contacts_map.get(name.lower())
-    if not isinstance(info, dict):
-        return {"name": name, "phone": "-", "email": "-", "tag": "-", "birthday": "-", "role": "-"}
-    return {
-        "name": str(info.get("name") or name or "-").strip() or "-",
-        "phone": str(info.get("phone") or "").strip() or "-",
-        "email": str(info.get("email") or "").strip() or "-",
-        "tag": str(info.get("tag") or "").strip() or "-",
-        "birthday": str(info.get("birthday") or info.get("bday") or "").strip() or "-",
-        "role": str(info.get("role") or info.get("note") or "").strip() or "-",
-    }
 
-def print_contacts_grid(
-    contacts: list[dict],
-    title: str = "CONTACTS TABLE",
-    sort_by: str = "name",
-    separate_rows: bool = True,
-) -> None:
-    headers = ["#", "Name", "Phone", "Email", "Tag", "Birthday", "Role"]
-    parsed = [_extract_contact_fields(c) for c in contacts]
 
-    key_map = {
-        "name": lambda item: item["name"].lower(),
-        "phone": lambda item: item["phone"].lower(),
-        "email": lambda item: item["email"].lower(),
-        "birthday": lambda item: item["birthday"].lower(),
-        "tag": lambda item: item["tag"].lower(),
-    }
-    ordered = sorted(parsed, key=key_map.get(sort_by, key_map["name"]))
-
-    rows = [
-        [
-            str(idx),
-            item["name"],
-            item["phone"],
-            item["email"],
-            item["tag"],
-            item["birthday"],
-            item["role"],
-        ]
-        for idx, item in enumerate(ordered, start=1)
-    ]
-
-    widths = [
-        max(len(h), *(len(r[i]) for r in rows)) if rows else len(h)
-        for i, h in enumerate(headers)
-    ]
-
-    def border(left: str, mid: str, right: str) -> str:
-        return left + mid.join("─" * (w + 2) for w in widths) + right
-
-    header_cells = "│".join(
-        f"\033[45;97m {h:^{w}} \033[0m" for h, w in zip(headers, widths)
-    )
-
-    print(f"\n{title}")
-    print(border("┌", "┬", "┐"))
-    print(f"│{header_cells}│")
-
-    if rows:
-        print(border("├", "┼", "┤"))
-        for i, r in enumerate(rows):
-            line = "│".join(f" {val:^{w}} " for val, w in zip(r, widths))
-            print(f"│{line}│")
-            if separate_rows and i < len(rows) - 1:
-                print(border("├", "┼", "┤"))
-    else:
-        print(border("├", "┼", "┤"))
-        print("│" + " No contacts to display ".center(sum(widths) + len(widths) * 3 - 1) + "│")
-
-    print(border("└", "┴", "┘"))
 def main():
     contacts = load_contacts()
     undo_stack = []
@@ -1030,13 +957,8 @@ def main():
             add_contact(contacts, undo_stack=undo_stack)
         elif choice == "2":
             tag = input("Filter by tag (or press Enter for all): ").strip().lower()
-            filtered = (
-                [c for c in contacts if tag in str(c.get("meta", "")).lower() or tag == str(c.get("tag", "")).lower()]
-                if tag else contacts
-            )
-            sort_choice = input("Sort by (name/phone/email/birthday/tag, Enter=name): ").strip().lower() or "name"
-            title = f"OPEN BOOK - TAG: {tag}" if tag else "OPEN BOOK - CONTACTS"
-            print_contacts_grid(filtered, title=title, sort_by=sort_choice, separate_rows=True)
+            sort_choice = input("Sort by (name/phone/email/tag/birthday/role, Enter=name): ").strip().lower() or "name"
+            last_listed_keys = view_contacts(contacts, tag_filter=tag or None, sort_by=sort_choice)
         elif choice == "3":
             print(f"{EXIT_COLOR}Goodbye Sham & Nirmal!{RESET}")
             break
